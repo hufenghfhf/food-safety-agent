@@ -8,8 +8,8 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from .network import CA_FILE
+from . import services
 
-LOCAL_URL = "http://127.0.0.1:11435"
 DEFAULT_MODEL = "qwen3:4b-instruct"
 OPENAI_DEFAULT_MODEL = "gpt-5-mini"
 OPENAI_BASE_URL = "https://api.openai.com/v1"
@@ -36,13 +36,7 @@ SYSTEM_PROMPT = """你是本地粮油科研助手，服务于《基于数字孪�
 
 
 def list_models() -> list[str]:
-    try:
-        with httpx.Client(timeout=3, trust_env=False) as session:
-            response = session.get(LOCAL_URL+"/v1/models")
-            response.raise_for_status()
-        return [item["id"] for item in response.json().get("data", [])]
-    except (httpx.HTTPError, ValueError):
-        return []
+    return services.models()
 
 
 def generate(prompt: str, *, model: str = DEFAULT_MODEL, provider: str = "本地 Qwen",
@@ -52,10 +46,8 @@ def generate(prompt: str, *, model: str = DEFAULT_MODEL, provider: str = "本地
         return generate_openai(prompt, model=model, api_key=api_key)
     messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": prompt}]
     if provider == "本地 Qwen":
-        with httpx.Client(timeout=httpx.Timeout(240, connect=5), trust_env=False) as session:
-            response = session.post(LOCAL_URL+"/v1/chat/completions", json={"model": model, "messages": messages,
-                "stream": False, "temperature": 0.15, "max_tokens": 1400,
-                "chat_template_kwargs": {"enable_thinking": False}})
+        return _read_chat_answer(services.complete({"model":model, "messages":messages, "stream":False,
+            "temperature":0.15,"max_tokens":1400,"chat_template_kwargs":{"enable_thinking":False}}))
     else:
         if not base_url.startswith("https://") or not api_key:
             raise ValueError("请填写 HTTPS 模型接口和 API 密钥。")
@@ -205,7 +197,9 @@ def chat_configuration(settings: dict) -> dict:
     provider=settings.get('provider','本地 Qwen')
     name=settings.get('model','').strip()
     if provider=='本地 Qwen':
-        return {'provider':provider,'model_name':name or DEFAULT_MODEL,'ready':True,'notice':''}
+        return {'provider':provider,'model_name':name or DEFAULT_MODEL,
+                'ready':(name or DEFAULT_MODEL) in services.models(),
+                'notice':'本地 Qwen 正在离线或启动，请稍后再试，或在连接设置中切换模型。'}
     if provider=='DeepSeek API':
         ready=bool(settings.get('deepseek_key','').strip())
         return {'provider':provider,'model_name':name or DEEPSEEK_DEFAULT_MODEL,'ready':ready,'notice':'请在连接设置中填写 DeepSeek API 密钥。'}
@@ -274,9 +268,8 @@ def chat_selected(question: str, *, history: list[dict] | None = None, settings:
     payload={'model':name,'messages':messages,'stream':False,'temperature':0.5,'max_tokens':1400 if local else 2800}
     headers={}
     if local:
-        base_url=LOCAL_URL
         payload['chat_template_kwargs']={'enable_thinking':False}
-        client=httpx.Client(timeout=httpx.Timeout(240,connect=5),trust_env=False)
+        return _read_chat_answer(services.complete(payload))
     else:
         base_url=settings['base_url'].strip().rstrip('/')
         headers={'Authorization':'Bearer '+settings['api_key'].strip()}

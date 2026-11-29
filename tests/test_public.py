@@ -10,7 +10,7 @@ from grain_agent import store
 
 class PublicAppTest(unittest.TestCase):
     def test_pages_and_sensory_prediction(self):
-        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run(timeout=30)
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "workspace_ui.py")).run(timeout=30)
         self.assertFalse(app.exception)
         for page in app.radio[0].options:
             app.radio[0].set_value(page).run()

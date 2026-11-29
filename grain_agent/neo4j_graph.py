@@ -252,6 +252,9 @@ def _read(settings,query,params=None):
         raise ValueError(message) from None
 
 def check_connection(settings):
+    if settings.get('relay'):
+        from .relay import broker
+        return broker.request('graph_info', {}, timeout=30)
     rows=_read(settings,COUNTS)
     return rows[0] if rows else {k:0 for k in ['microbe_blocks','bam04_records','bam04_fulltext_blocks','fs_chunks','fs_primary','fs_derived','fs_requires_followup']}
 
@@ -391,6 +394,10 @@ def scope_reason(question,filters,library_filters):
     return ''
 
 def retrieve(question,settings,filters=None,library_filters=None,*,budget=18000,source_offset=0):
+    if settings.get('relay'):
+        from .relay import broker
+        return broker.request('graph_search', dict(question=question,filters=filters,library_filters=library_filters,
+                                                  budget=budget,source_offset=source_offset), timeout=45)
     filters=filters or {};reason=scope_reason(question,filters,library_filters)
     if reason:return {'sources':[],'notes':[reason]}
     keywords=filters.get('keywords','')

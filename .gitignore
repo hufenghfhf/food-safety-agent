@@ -12,3 +12,5 @@ data/sensory_model/*
 !data/sensory_model/model_info.json
 !data/sensory_model/manifest.json
 !data/sensory_model/weights.npz
+
+.venv

@@ -2,7 +2,7 @@
 import json
 import re
 import ssl
-from contextlib import closing
+from contextlib import closing, nullcontext
 from urllib.parse import urlsplit
 
 import httpx
@@ -243,13 +243,11 @@ def plan_queries(turn, prompt, history, settings, images=None):
     official_ds = provider == 'DeepSeek API' or (provider == '兼容模型接口' and urlsplit(base).hostname == 'api.deepseek.com')
     common = {'model': cfg['model_name'], 'stream': False}
     if local:
-        url = model.LOCAL_URL + '/v1/chat/completions'
-        headers = {}
         messages[0]['content'] += ('\n每步只输出 JSON 对象 {"name":"工具名","arguments":{...}}。'
             '首次必须调用查询工具。看完原文后输出 {"name":"finish","arguments":{}}。工具定义：' + compact(tools))
         common.update(response_format={'type':'json_object'}, max_tokens=220,
                       temperature=0, chat_template_kwargs={'enable_thinking':False})
-        client = httpx.Client(timeout=180, trust_env=False)
+        client = nullcontext()
     else:
         if official_ds:
             ds = model.deepseek_settings(settings)
@@ -273,9 +271,13 @@ def plan_queries(turn, prompt, history, settings, images=None):
     with client:
         for step in range(4):
             messages[0]['content'] = instructions + '\n' + citation_inventory(turn.sources, database_only=True)
-            response = client.post(url, headers=headers, json={**common, 'messages':messages})
-            response.raise_for_status()
-            data = response.json()
+            body={**common, 'messages':messages}
+            if local:
+                data = model.services.complete(body)
+            else:
+                response = client.post(url, headers=headers, json=body)
+                response.raise_for_status()
+                data = response.json()
             message = data['choices'][0]['message']
             if local:
                 try:
