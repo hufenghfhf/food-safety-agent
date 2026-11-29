@@ -7,7 +7,9 @@ import json
 import os
 from pathlib import Path
 import tempfile
-import threading
+import sys
+import websocket
+from grain_agent.node_client import NodeSession
 import time
 from urllib.parse import urlsplit
 
@@ -79,62 +81,46 @@ def worker(base):
     if urlsplit(base).scheme != "https":
         raise ValueError("请使用 HTTPS 网页地址。")
     token = KEY.read_text().strip()
-    url = base.rstrip("/") + "/api/foodseek/node/"
-    slots=threading.BoundedSemaphore(2)
-    inference=threading.Lock()
-    script_files=[Path(__file__),ROOT/"grain_agent/neo4j_graph.py",ROOT/"grain_agent/services.py"]
+    script_files=[Path(__file__), ROOT/"grain_agent/neo4j_graph.py", ROOT/"grain_agent/services.py",
+                  ROOT/"grain_agent/node_client.py", ROOT/"grain_agent/model.py"]
     original=[p.stat().st_mtime_ns for p in script_files]
-    with httpx.Client(headers={"X-Foodseek-Node":token},timeout=25,follow_redirects=False) as client:
-        def execute(job):
+    session=None
+    next_check=0
+    online=None
+    while True:
+        if [p.stat().st_mtime_ns for p in script_files]!=original:
+            os.execv(sys.executable,[sys.executable,*sys.argv])
+        if time.monotonic() >= next_check:
+            settings=graph_config()
             try:
-                if job["action"] == "chat":
-                    with inference:
-                        result=run_job(job)
-                else:
-                    result=run_job(job)
+                graph=bool(settings and neo4j_graph.check_connection(settings))
+            except ValueError:
+                graph=False
+            caps={"models":[m for m in services.local_models() if m==DEFAULT_MODEL],"graph":graph}
+            next_check=time.monotonic()+25
+        try:
+            if session is None:
+                session=NodeSession(base,token)
+            job=session.exchange("pull",caps)
+            if not online:
+                print("已连接网页版。",flush=True)
+            online=True
+            if not job.get("id"):
+                continue
+            try:
+                result=run_job(job)
                 msg={"id":job["id"],"result":result}
             except Exception as exc:
-                msg={"id":job["id"],"error":str(exc) if isinstance(exc,ValueError) else "本机服务未完成本轮请求，请稍后再试。"}
-            try:
-                for delay in (0,1,3):
-                    time.sleep(delay)
-                    try:
-                        client.post(url+"result",json=msg).raise_for_status()
-                        break
-                    except httpx.HTTPError:
-                        continue
-            finally:
-                slots.release()
-
-        next_check=0
-        while True:
-            if [p.stat().st_mtime_ns for p in script_files] != original:
-                # Wait until pending responses have been delivered before reloading local code.
-                slots.acquire()
-                slots.acquire()
-                import sys
-                os.execv(sys.executable,[sys.executable,*sys.argv])
-            if time.monotonic() >= next_check:
-                settings=graph_config()
-                try:
-                    graph=bool(settings and neo4j_graph.check_connection(settings))
-                except ValueError:
-                    graph=False
-                caps={"models":[m for m in services.local_models() if m==DEFAULT_MODEL],"graph":graph}
-                next_check=time.monotonic()+25
-            slots.acquire()
-            try:
-                response=client.post(url+"pull",json=caps)
-                response.raise_for_status()
-                job=response.json()
-            except (ValueError,httpx.HTTPError):
-                slots.release()
-                time.sleep(4)
-                continue
-            if job.get("id"):
-                threading.Thread(target=execute,args=(job,),daemon=True).start()
-            else:
-                slots.release()
+                msg={"id":job["id"],"error":str(exc) if isinstance(exc,ValueError) else "本机服务未完成请求，请稍后再试。"}
+            session.exchange("result",msg)
+        except (OSError,ValueError,httpx.HTTPError,websocket.WebSocketException) as exc:
+            if online is not False:
+                print("等待云端，正在重连：",type(exc).__name__,flush=True)
+            online=False
+            if session:
+                session.close()
+            session=None
+            time.sleep(4)
 
 
 if __name__=="__main__":

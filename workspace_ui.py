@@ -17,6 +17,11 @@ from grain_agent import reports, compliance, report_ui
 from grain_agent import foreign_library, db_dialog, sensory_ui, services, neo4j_ui
 
 st.set_page_config(page_title="食安智研 · 在线研究助手", page_icon="🌾", layout="wide")
+if st.query_params.get("node") == "1":
+    from grain_agent.node_session import render
+    render()
+    st.stop()
+
 default_local = model.DEFAULT_MODEL in services.models()
 config=st.session_state.setdefault("config",{"provider":"本地 Qwen" if default_local else "DeepSeek API","model":model.DEFAULT_MODEL if default_local else model.DEEPSEEK_DEFAULT_MODEL,"base_url":model.DEEPSEEK_BASE_URL,"api_key":"","deepseek_key":""})
 if 'library_directory' not in st.session_state:
