@@ -5,7 +5,14 @@ from threading import Condition, Event
 from time import monotonic
 from uuid import uuid4
 
-
+CAPABILITY = {
+    "chat": "models",
+    "graph_info": "graph",
+    "graph_search": "graph",
+    "library_search": "library",
+    "library_catalog": "library",
+    "library_excerpt": "library",
+}
 
 @dataclass
 class Job:
@@ -36,7 +43,7 @@ class Broker:
     def request(self, action, payload, timeout=110):
         with self.lock:
             caps = self.status()
-            if not caps.get("models" if action == "chat" else "graph"):
+            if not caps.get(CAPABILITY[action]):
                 raise ValueError("本机服务尚未连接，请查看连接设置。")
             if len(self.jobs) >= 4:
                 raise ValueError("本机服务繁忙，请稍后重试。")

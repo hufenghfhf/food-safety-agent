@@ -98,10 +98,11 @@ def _search_documents(query: str, limit: int = 6, kinds: list[str] | None = None
         return [dict(row) for row in connection.execute(sql, params)]
 
 
-def search_local(query: str, limit: int = 6, kinds: list[str] | None = None, filters: dict | None = None) -> list[dict]:
+def search_local(query: str, limit: int = 6, kinds: list[str] | None = None, filters: dict | None = None,
+                 *, include_documents: bool = True) -> list[dict]:
     from . import standards_library, foreign_library
     if kinds and not {'国家标准原文','国外法规原文'} & set(kinds):
-        return _search_documents(query,limit=limit,kinds=kinds)
+        return _search_documents(query,limit=limit,kinds=kinds) if include_documents else []
     spec=foreign_library.constraints(query,filters)
     foreign_countries=set(spec['countries'])-{'CN'}
     national_codes=standards_library.constraints(query)['codes']
@@ -129,7 +130,7 @@ def search_local(query: str, limit: int = 6, kinds: list[str] | None = None, fil
                 if i<len(foreign):mixed.append(foreign[i])
             return mixed[:limit]
         if standards or foreign:return (standards or foreign)[:limit]
-    return _search_documents(query,limit=limit,kinds=kinds)
+    return _search_documents(query,limit=limit,kinds=kinds) if include_documents else []
 
 
 def save_run(question: str, answer: str, evidence: list, trace: list) -> int:

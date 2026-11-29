@@ -37,6 +37,20 @@ def complete(payload):
     return local_chat(payload) if local_mode() else broker.request("chat",payload)
 
 
+def shared_library():
+    return {} if local_mode() else broker.status().get("library", {})
+
+
+def search_library(query, limit=6, filters=None):
+    from . import store
+
+    if shared_library():
+        results = broker.request("library_search", {"query": query, "limit": limit, "filters": filters})
+        if results:
+            return results
+    return store.search_local(query, limit=limit, filters=filters)
+
+
 def graph_settings(password=""):
     if local_mode():
         saved = Path(__file__).resolve().parents[1] / "runtime/node-graph.json"

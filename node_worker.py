@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parent
 PRIVATE = ROOT / "runtime"
 GRAPH = PRIVATE / "node-graph.json"
 KEY = PRIVATE / "node.key"
+LIBRARY = PRIVATE / "node-library-dir"
 
 
 def private_write(path, text):
@@ -49,8 +50,47 @@ def configure_graph():
     print(f"已验证并保存到此 Mac。检测到 {counts.get('fs_chunks', 0)} 条 FS-CHUNK 记录。")
 
 
+def library_status():
+    if not LIBRARY.is_file():
+        return {}
+    from grain_agent import foreign_library, standards_library
+
+    domestic = standards_library.summary()
+    foreign = foreign_library.summary()
+    if not domestic["files"] and not foreign["chunks"]:
+        return {}
+    return {"pdfs": domestic["files"], "pages": domestic["pages"],
+            "foreign_chunks": foreign["chunks"], "foreign_snapshot": foreign.get("source_snapshot", "")}
+
+
+def library_job(action, body):
+    if not LIBRARY.is_file():
+        raise ValueError("本机标准资料库尚未连接。")
+    from grain_agent import db_dialog, foreign_library, store
+
+    if action == "library_search":
+        rows = store.search_local(str(body["query"])[:7000], limit=max(1,min(int(body["limit"]),8)),
+                                  filters=body.get("filters"), include_documents=False)
+        for row in rows:
+            if row.get("standard"):
+                row["standard"]["shared"] = True
+            if row.get("foreign_standard"):
+                info = row["foreign_standard"]
+                info["shared"] = True
+                info["source_refs"] = [ref for ref in info["source_refs"] if ref.startswith(("https://", "http://"))]
+        return rows
+    if action == "library_catalog":
+        query = str(body["query"])[:350]
+        return db_dialog.catalog_rows(query, foreign_library.constraints("", body.get("filters")))
+    if action == "library_excerpt":
+        return db_dialog.record_excerpt(str(body["record_id"])[:350], str(body["keyword"])[:350], bool(body["compact"]))
+    raise ValueError("未知的资料库请求。")
+
+
 def run_job(job):
     action, body = job["action"], job["payload"]
+    if action.startswith("library_"):
+        return library_job(action, body)
     if action == "chat":
         messages = body["messages"]
         if (not isinstance(messages,list) or not 1 <= len(messages) <= 40 or
@@ -81,14 +121,19 @@ def worker(base):
     if urlsplit(base).scheme != "https":
         raise ValueError("请使用 HTTPS 网页地址。")
     token = KEY.read_text().strip()
-    script_files=[Path(__file__), ROOT/"grain_agent/neo4j_graph.py", ROOT/"grain_agent/services.py",
-                  ROOT/"grain_agent/node_client.py", ROOT/"grain_agent/model.py"]
-    original=[p.stat().st_mtime_ns for p in script_files]
+    script_files = [Path(__file__), LIBRARY] + list((ROOT / "grain_agent").glob("*.py"))
+    def revisions():
+        return [p.stat().st_mtime_ns if p.exists() else None for p in script_files]
+
+    original = revisions()
+    if LIBRARY.is_file():
+        os.environ["FOODSEEK_LOCAL"] = "1"
+        os.environ["FOODSEEK_LIBRARY_DIRECTORY"] = LIBRARY.read_text().strip()
     session=None
     next_check=0
     online=None
     while True:
-        if [p.stat().st_mtime_ns for p in script_files]!=original:
+        if revisions() != original:
             os.execv(sys.executable,[sys.executable,*sys.argv])
         if time.monotonic() >= next_check:
             settings=graph_config()
@@ -96,7 +141,11 @@ def worker(base):
                 graph=bool(settings and neo4j_graph.check_connection(settings))
             except ValueError:
                 graph=False
-            caps={"models":[m for m in services.local_models() if m==DEFAULT_MODEL],"graph":graph}
+            try:
+                library = library_status()
+            except (OSError, ValueError):
+                library = {}
+            caps={"models":[m for m in services.local_models() if m==DEFAULT_MODEL],"graph":graph,"library":library}
             next_check=time.monotonic()+25
         try:
             if session is None:

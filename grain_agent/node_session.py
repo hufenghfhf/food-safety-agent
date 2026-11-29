@@ -13,7 +13,8 @@ def dispatch(key, operation, message):
     if not key or not hmac.compare_digest(hashlib.sha256(key.encode()).hexdigest(),expected):
         raise ValueError("节点认证失败。")
     if operation=="pull":
-        return broker.poll({"models":message.get("models",[]),"graph":bool(message.get("graph"))})
+        return broker.poll({"models":message.get("models",[]),"graph":bool(message.get("graph")),
+                            "library":message.get("library",{})})
     if operation=="result":
         broker.finish(message)
         return {"ok":True}

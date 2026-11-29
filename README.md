@@ -42,6 +42,8 @@ Mac 在本机运行 Qwen（兼容 OpenAI，端口 11435，模型别名 qwen3:4b-
 
 ## 持续更新
 
-在此前运行过桌面版的 Mac 上，「启动同版网页.command」会使用桌面版已有的国标、国外标准与研究资料。若桌面版数据保存在其他位置，可将 `FOODSEEK_LIBRARY_DIRECTORY` 指向含 `research.sqlite3`、`standards` 和 `foreign_standards` 的目录。对公网应用上传的文件供当前浏览器会话检索。
+在此前运行过桌面版的 Mac 上，「启动同版网页.command」会使用桌面版已有的国标、国外标准与研究资料。若桌面版数据保存在其他位置，可将 `FOODSEEK_LIBRARY_DIRECTORY` 指向含 `research.sqlite3`、`standards` 和 `foreign_standards` 的目录。
+
+在节点的 `runtime/node-library-dir` 中填入获准公开检索的标准索引目录的绝对路径。目录应包含 `standards`、`foreign_standards` 或其中之一。节点在线时，公网访客可在「资料库」搜索条款，也可在「研究助手」勾选「查找并参考资料库」。节点从当前索引读取条款，访客可查看返回的片段、页码或章节及来源链接。私人研究资料、用户上传文件、索引库文件和整份标准由各自环境保管。公网访客上传的文件供当前浏览器会话检索。
 
 本地同版入口是「启动同版网页.command」。界面在 workspace_ui.py，云端入口 app.py 装载同一个界面和节点通信路由。在本机测试修改后，双击「同步发布更新.command」，输入本次更新说明即可测试、提交和推送；新建源码文件请先用 git add 显式加入。首次使用 Git 推送需在本机配置 GitHub 写入权限。也可直接在仓库提交更新。Streamlit 监听 main 并自动部署至同一网址。节点读取本机在用代码；更新本机工作目录后，节点会重新加载修改过的处理代码。运行中的图谱数据更新无需发布源码。

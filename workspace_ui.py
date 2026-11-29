@@ -33,6 +33,7 @@ if local_library is None:
 else:
     store.use_session_directory(local_library)
 library_label = "本机资料库" if local_library else "本次会话资料库"
+shared_library = services.shared_library()
 
 graph_settings = services.graph_settings(config.get("graph_password", ""))
 graph_ready = bool(graph_settings and (graph_settings.get("relay") or graph_settings.get("password")))
@@ -93,6 +94,8 @@ def render_standard_source(info,key):
     if info.get('section'):st.caption('页面章节：'+info['section'])
     if info.get('is_amendment'):st.caption('本页为修改单，需与正文配合阅读。')
     if info.get('ocr_confidence') is not None and info['ocr_confidence']<.7:st.caption('本页OCR置信度偏低，数值与单位请以原PDF为准。')
+    if info.get('shared'):
+        return
     try:
         data,name=standards_library.pdf_bytes(info['file_id'])
         st.download_button('下载标准原文PDF',data,name,'application/pdf',key='standard_pdf_'+key)
@@ -131,6 +134,9 @@ def render_foreign_source(info,key):
     st.caption(info['country']+' · '+str(info['regulation_number'])+' · '+str(info['section']))
     st.caption('版本快照：'+str(info.get('version_as_of') or '未知')+'；实施日期：'+str(info.get('effective_date') or '未知')+'。快照日期不等于实施日期，需核实实际适用性。')
     if info.get('layout_review'):st.caption('原表布局复核状态：'+str(info['layout_review']))
+    st.caption('原文位置：'+info.get('location','')+'；引用来源：'+str(info.get('source_refs',[])))
+    if info.get('shared'):
+        return
     try:
         doc=foreign_library.get_document(info['doc_id'])
         st.text(doc['text'])
@@ -138,7 +144,6 @@ def render_foreign_source(info,key):
         st.download_button('下载国外条款原文件 / 父记录',data,name,key='foreign_original_'+key)
         st.download_button('下载本条证据与检索条件',json.dumps(doc,ensure_ascii=False,indent=2),'国外条款证据.json','application/json',key='foreign_evidence_'+key)
     except (ValueError,OSError) as exc:st.caption(str(exc))
-    st.caption('原文位置：'+info.get('location','')+'；引用来源：'+str(info.get('source_refs',[])))
 
 
 if page == "研究助手":
@@ -154,8 +159,10 @@ if page == "研究助手":
         if library['files']:st.caption('已接入 '+str(library['files'])+' 份国标PDF，按页检索并保留来源。默认使用已实施版本；提问注明完整标准编号可查对应版本。')
         foreign=foreign_library.summary()
         if foreign['chunks']:st.caption('国外知识库：'+str(foreign['chunks'])+' 个原文片段；资料版本依据为2026-11-18来源快照。')
-        if not library['files'] and not foreign['chunks'] and local_library is None:
-            st.caption("此网页的资料库查询使用当前会话导入的文件。已连接的 Neo4j 图谱可通过下方选项查询。")
+        if shared_library:
+            st.caption(f"已连接共享标准资料库 · {shared_library['pdfs']:,} 份国标 PDF · {shared_library['foreign_chunks']:,} 个国外标准检索片段")
+        elif not library['files'] and not foreign['chunks'] and local_library is None:
+            st.caption("共享标准资料库当前离线。仍可查询当前会话导入的文件。")
         with st.expander('知识库检索范围与版本'):
             scope=st.selectbox('检索范围',['全部资料','中国国标','国外标准'],key='rag_scope')
             countries=st.multiselect('国家或适用地区（留空按问题识别）',list(foreign_library.REGIONS),format_func=lambda c:foreign_library.REGIONS[c],key='rag_countries')
@@ -215,7 +222,7 @@ if page == "研究助手":
                         attached=set()
                         for source in turn['sources']:
                             info=source.get('standard')
-                            if not info or len(turn['images'])>=3 or len(attached)>=2:continue
+                            if not info or info.get('shared') or len(turn['images'])>=3 or len(attached)>=2:continue
                             key=(info['file_id'],info['pdf_page'])
                             if key in attached:continue
                             uri=standards_library.page_image(*key)
@@ -260,11 +267,31 @@ elif page == "资料库":
     description = (
         "这里读取本机已有资料。新导入的资料会保存到同一个本机资料库。"
         if local_library else
-        "上传文字或 PDF 后可在当前会话检索。Mac 上此前导入的资料可从本机版查看。"
+        "可检索共享的国标和国外标准。上传文字或 PDF 后，也可在当前会话查询自己的文件。"
     )
     hero("EVIDENCE LIBRARY / 02", "让资料成为可追溯的研究积累。", description)
     library=standards_library.summary()
     foreign=foreign_library.summary()
+    if shared_library:
+        st.success(f"已连接共享标准资料库 · {shared_library['pdfs']:,} 份国标 PDF · {shared_library['foreign_chunks']:,} 个国外标准检索片段")
+        st.caption(f"国外资料来源快照 {shared_library['foreign_snapshot'] or '日期未知'}")
+        with st.form("shared_standard_lookup"):
+            standard_query = st.text_input("查找共享标准原文", placeholder="例如 GB 2716-2018 或美国 21 CFR 101.9", max_chars=350)
+            scope_label = st.selectbox("标准范围", ["全部标准", "中国国标", "国外标准"])
+            search_standards = st.form_submit_button("查询标准")
+        if search_standards and standard_query.strip():
+            scope = {"全部标准":"all", "中国国标":"china", "国外标准":"foreign"}[scope_label]
+            try:
+                shared_matches = services.broker.request(
+                    "library_search", {"query": standard_query.strip(), "limit": 8, "filters": {"scope": scope}}
+                )
+                if not shared_matches:
+                    st.info("当前索引没有找到匹配条款。可核对标准编号或所选范围。")
+                source_cards(shared_matches, key_prefix="shared")
+            except ValueError as exc:
+                st.error(str(exc))
+    elif not local_library and not library['files'] and not foreign['chunks']:
+        st.info("共享标准资料库当前离线，仍可上传和检索本次会话中的文件。")
     if foreign['chunks']:
         st.success('国外标准已接入：'+str(foreign['chunks'])+' 个检索片段，来自 '+str(foreign['indexed_parents'])+' 条父记录。')
         with st.expander('全部国外资料目录（含未进入检索的原始记录）',expanded=True):

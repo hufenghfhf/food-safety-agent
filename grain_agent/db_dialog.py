@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import chat_features, foreign_library, model, neo4j_graph, standards_library, store
+from . import chat_features, foreign_library, model, neo4j_graph, services, standards_library
 
 
 CITATION_GROUP = re.compile(r'\[\s*([AKG]\d+(?:\s*[,，、]\s*[AKG]\d+)*)\s*\]', re.I)
@@ -76,6 +76,35 @@ def catalog_rows(query, spec):
         return [dict(row) for row in con.execute(sql, args)]
 
 
+def record_excerpt(record_id, keyword, compact_result):
+    hint = None
+    r = foreign_library.parent_record(record_id)
+    body = r['full_text']
+    hit = re.search(re.escape(keyword), body, re.I)
+    if hit:
+        start = max(0, hit.start() - 260)
+        stop = min(len(body), start + (1050 if compact_result else 2900))
+        meta = {k: r.get(k) for k in ('record_id','country_code','regulation_number','section_number',
+                'version_as_of','effective_date','current_version_review_status','content_hash')}
+        meta['char_range'] = [start, stop]
+        meta['review_meaning'] = '这是资料库内部版本核对状态。法规是否已正式发布、生效或失效须另有依据。'
+        source = r.get('source') or {}
+        docs = [{'id': f'{record_id}:{start}', 'title': r['title'], 'kind': '国外原始记录 · ' +
+                 str(meta['current_version_review_status'] or '审核状态未知'), 'excerpt': body[start:stop],
+                 'record': meta, 'url': source.get('official_text_url') or source.get('xml_url') or ''}]
+    else:
+        docs = []
+        # Suggest literal spellings from this record without treating a partial match as evidence.
+        words = re.findall(r'[a-zA-Z]{3,}', keyword)
+        hints = []
+        for word in reversed(words):
+            match = re.search(r'\b' + re.escape(word) + r'\b', body, re.I)
+            if match:
+                hints.append(body[max(0,match.start()-26):match.end()+16])
+        hint = '关键词未按原样命中。可改词重查，或用空关键词读取开头。原文拼写线索：' + ' / '.join(hints[:3])
+    return docs, hint
+
+
 def model_evidence(source):
     if 'knowledge_graph' in source:
         return {'source_id':source['source_id'],'knowledge_graph':source['knowledge_graph']}
@@ -127,38 +156,18 @@ class DatabaseTurn:
         if not value:
             raise ValueError('缺少检索词或记录编号。')
         if name == 'find_records':
-            rows = catalog_rows(value, self.spec)
+            rows = (services.broker.request('library_catalog', {'query': value, 'filters': self.spec})
+                    if services.shared_library() else catalog_rows(value, self.spec))
             self.records.update(r['id'] for r in rows)
             self.trace.append(f'查国外目录 · {value} · {len(rows)} 条目录记录')
             return {'catalog_only': rows, 'instruction': '目录只供定位，请调用 read_record 阅读原文。'}
         if name == 'read_record':
             if value not in self.records:
                 raise ValueError('请选择本轮目录返回的记录编号。')
-            r = foreign_library.parent_record(value)
-            body = r['full_text']
             keyword = arguments.get('keyword', '').strip()
-            hit = re.search(re.escape(keyword), body, re.I)
-            if hit:
-                start = max(0, hit.start() - 260)
-                stop = min(len(body), start + (1050 if self.local else 2900))
-                meta = {k: r.get(k) for k in ('record_id','country_code','regulation_number','section_number',
-                        'version_as_of','effective_date','current_version_review_status','content_hash')}
-                meta['char_range'] = [start, stop]
-                meta['review_meaning'] = '这是资料库内部版本核对状态。法规是否已正式发布、生效或失效须另有依据。'
-                source = r.get('source') or {}
-                docs = [{'id': (value, start), 'title': r['title'], 'kind': '国外原始记录 · ' +
-                         str(meta['current_version_review_status'] or '审核状态未知'), 'excerpt': body[start:stop],
-                         'record': meta, 'url': source.get('official_text_url') or source.get('xml_url') or ''}]
-            else:
-                docs = []
-                # Suggest literal spellings from this record without treating a partial match as evidence.
-                words = re.findall(r'[a-zA-Z]{3,}', keyword)
-                hints = []
-                for word in reversed(words):
-                    match = re.search(r'\b' + re.escape(word) + r'\b', body, re.I)
-                    if match:
-                        hints.append(body[max(0,match.start()-26):match.end()+16])
-                hint = '关键词未按原样命中。可改词重查，或用空关键词读取开头。原文拼写线索：' + ' / '.join(hints[:3])
+            docs, hint = (services.broker.request('library_excerpt', {
+                'record_id': value, 'keyword': keyword, 'compact': self.local,
+            }) if services.shared_library() else record_excerpt(value, keyword, self.local))
         elif name == 'search_library':
             # Keep original hard constraints even if the model translates the question.
             narrowed = foreign_library.constraints(value, self.spec)
@@ -172,7 +181,7 @@ class DatabaseTurn:
             if new_codes and (self.spec['scope']=='foreign' or set(self.spec['countries'])-{'CN'} and 'CN' not in self.spec['countries']):
                 raise ValueError('国标编号与本轮地区不一致。')
             phrase = self.question if value == self.question else self.question + '\n' + value
-            docs = store.search_local(phrase, limit=2 if self.local else 4, filters=self.spec)
+            docs = services.search_library(phrase, limit=2 if self.local else 4, filters=self.spec)
         else:
             gf = dict(self.graph_filters)
             if not gf.get('keywords') and value != self.question:
@@ -203,7 +212,7 @@ class DatabaseTurn:
             self.sources.append(source)
             self.seen[identity] = source_id
             found.append(evidence)
-        label = {'read_record':'读国外原文','search_graph':'查 Neo4j','search_library':'查本地资料库'}[name]
+        label = {'read_record':'读国外原文','search_graph':'查 Neo4j','search_library':'查资料库'}[name]
         term = value + (' · ' + keyword if name == 'read_record' and keyword else '')
         self.trace.append(f'{label} · {term} · {len(found)} 条')
         return {'results': found, 'notes': list(dict.fromkeys(self.notes + ([hint] if hint else [])))}
