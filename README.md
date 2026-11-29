@@ -36,6 +36,8 @@ Windows 可用 `.venv\\Scripts\\python -m pip install -r requirements.txt` 和 `
 
 Mac 在本机运行 Qwen（兼容 OpenAI，端口 11435，模型别名 qwen3:4b-instruct）和 Neo4j（默认数据库 foodseek）。打开「配置本机知识图谱.command」完成认证。凭据仅写入被 Git 忽略的 runtime 目录。节点运行时保持 Mac 唤醒并联网。左侧「连接设置」可分别测试模型和图谱。Mac 离线时，网页仍可运行其他云模型和独立功能。
 
+运营者在这台 Mac 上首次连接图谱时，如果使用默认数据库名和用户名，可依次按两次回车，再输入 Neo4j 密码并回车。终端输入密码时不会显示字符。看到连接成功后，打开「连接网页版节点.command」并保留这个终端窗口。已在运行的节点会自动检测更新后的图谱配置。Mac 重启后，先启动 Qwen 和 Neo4j，再打开节点脚本。访客打开原网址，在「研究助手」勾选「参考Neo4j知识图谱」即可查询。
+
 其他部署者先运行 python node_worker.py --pair 生成本机密钥，将输出的校验值配置为自己部署的 FOODSEEK_NODE_SHA256 环境变量或 Streamlit Secret。再运行 python node_worker.py --configure-graph，然后用 python node_worker.py --url https://你的应用名.streamlit.app/~/+/ 启动节点。每个部署使用独立密钥，只有校验值可以公开。
 
 ## 持续更新
