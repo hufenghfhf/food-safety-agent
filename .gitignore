@@ -1,0 +1,14 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+.streamlit/secrets.toml
+runtime/
+*.sqlite*
+data/*
+!data/sensory_model/
+data/sensory_model/*
+!data/sensory_model/model_info.json
+!data/sensory_model/manifest.json
+!data/sensory_model/weights.npz

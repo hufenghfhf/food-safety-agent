@@ -1,0 +1,14 @@
+{
+  "format_version": 1,
+  "model_id": "hericium_sensory_mlp_v1",
+  "inference": "NumPy forward pass of original PyTorch trained weights; Linear/Tanh/Linear/Tanh/Linear",
+  "source_title": "复合猴头菇饮料制备工艺及对酒精性胃损伤的改善作用",
+  "source_doi": "10.13386/j.issn1002-0306.2024060455",
+  "source_locator": "PDF pp5–6 Table4; repeated formulations aggregated to 41 groups",
+  "source_url": "https://www.spgykj.com/cn/article/pdf/preview/10.13386/j.issn1002-0306.2024060455.pdf",
+  "files": {
+    "weights.npz": "4ed796e3994816fb28ac908f423979cfe057d26f25b5a4eb3f2c8ffb07c745e2",
+    "model_info.json": "bc3aad4c66166729332ab324cb4016fde2e9dc49bd2881dec1b36747b20b4d3a"
+  },
+  "original_checkpoint_sha256": "d6037b0149aa3a9cdb52eccfe0a0c5706bc8073751841b8814ba27d66d0b893e"
+}
