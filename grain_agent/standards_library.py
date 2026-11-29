@@ -11,7 +11,9 @@ from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-ROOT=Path(__file__).resolve().parent.parent/'data/standards'
+from .library_paths import local_library_directory
+
+ROOT=(local_library_directory() or Path(__file__).resolve().parent.parent/'data')/'standards'
 DB_PATH=ROOT/'standards.sqlite3'
 SCHEMA_VERSION=1
 FEATURE_VERSION=2

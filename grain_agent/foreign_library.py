@@ -9,7 +9,9 @@ from pathlib import Path
 from datetime import date
 from functools import lru_cache
 
-ROOT = Path(__file__).resolve().parent.parent/'data/foreign_standards'
+from .library_paths import local_library_directory
+
+ROOT = (local_library_directory() or Path(__file__).resolve().parent.parent/'data')/'foreign_standards'
 DB_PATH = ROOT/'index.sqlite3'
 FEATURE_VERSION = 2
 CONFIG = {'schema': 1, 'tokenizer': 'porter-unicode61-cjk-v1', 'expansion': 'food-terms-v1', 'context': 'parent-block-table-headings-v2'}

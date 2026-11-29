@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 _session_db = ContextVar("session_database")
 
 def use_session_directory(directory: Path):
-    """Bind this script run to its browser session's temporary database."""
+    """Bind this script run to the selected research database directory."""
     _session_db.set(directory / "research.sqlite3")
 STANDARDS_SEARCH_VERSION=3
 

@@ -15,6 +15,7 @@ import streamlit as st
 from grain_agent import model, monitoring, research, store, chat_features, standards_library
 from grain_agent import reports, compliance, report_ui
 from grain_agent import foreign_library, db_dialog, sensory_ui, services, neo4j_ui
+from grain_agent.library_paths import local_library_directory
 
 st.set_page_config(page_title="食安智研 · 在线研究助手", page_icon="🌾", layout="wide")
 if st.query_params.get("node") == "1":
@@ -24,9 +25,14 @@ if st.query_params.get("node") == "1":
 
 default_local = model.DEFAULT_MODEL in services.models()
 config=st.session_state.setdefault("config",{"provider":"本地 Qwen" if default_local else "DeepSeek API","model":model.DEFAULT_MODEL if default_local else model.DEEPSEEK_DEFAULT_MODEL,"base_url":model.DEEPSEEK_BASE_URL,"api_key":"","deepseek_key":""})
-if 'library_directory' not in st.session_state:
-    st.session_state.library_directory = TemporaryDirectory(prefix='foodseek-session-')
-store.use_session_directory(Path(st.session_state.library_directory.name))
+local_library = local_library_directory()
+if local_library is None:
+    if 'library_directory' not in st.session_state:
+        st.session_state.library_directory = TemporaryDirectory(prefix='foodseek-session-')
+    store.use_session_directory(Path(st.session_state.library_directory.name))
+else:
+    store.use_session_directory(local_library)
+library_label = "本机资料库" if local_library else "本次会话资料库"
 
 graph_settings = services.graph_settings(config.get("graph_password", ""))
 graph_ready = bool(graph_settings and (graph_settings.get("relay") or graph_settings.get("password")))
@@ -148,6 +154,8 @@ if page == "研究助手":
         if library['files']:st.caption('已接入 '+str(library['files'])+' 份国标PDF，按页检索并保留来源。默认使用已实施版本；提问注明完整标准编号可查对应版本。')
         foreign=foreign_library.summary()
         if foreign['chunks']:st.caption('国外知识库：'+str(foreign['chunks'])+' 个原文片段；资料版本依据为2026-11-18来源快照。')
+        if not library['files'] and not foreign['chunks'] and local_library is None:
+            st.caption("此网页的资料库查询使用当前会话导入的文件。已连接的 Neo4j 图谱可通过下方选项查询。")
         with st.expander('知识库检索范围与版本'):
             scope=st.selectbox('检索范围',['全部资料','中国国标','国外标准'],key='rag_scope')
             countries=st.multiselect('国家或适用地区（留空按问题识别）',list(foreign_library.REGIONS),format_func=lambda c:foreign_library.REGIONS[c],key='rag_countries')
@@ -249,7 +257,12 @@ elif page == "标准符合性核对":
     report_ui.render_compliance(config)
 
 elif page == "资料库":
-    hero("EVIDENCE LIBRARY / 02", "让资料成为可追溯的研究积累。", "上传有权使用的文字或 PDF，按关键词检索。资料仅供当前浏览器会话使用，请自行保留原件。")
+    description = (
+        "这里读取本机已有资料。新导入的资料会保存到同一个本机资料库。"
+        if local_library else
+        "上传文字或 PDF 后可在当前会话检索。Mac 上此前导入的资料可从本机版查看。"
+    )
+    hero("EVIDENCE LIBRARY / 02", "让资料成为可追溯的研究积累。", description)
     library=standards_library.summary()
     foreign=foreign_library.summary()
     if foreign['chunks']:
@@ -313,7 +326,7 @@ elif page == "资料库":
         st.info(f"本轮找到 {len(records)} 条公开来源，可在下方核对。")
     with st.container():
         uploaded=st.file_uploader("导入本地资料（最多 10 MB）",type=["txt","md","pdf"],key="document_upload")
-        if uploaded and st.button("保存到本次会话资料库"):
+        if uploaded and st.button("保存到"+library_label):
             data=uploaded.getvalue()
             try:
                 if len(data)>10_000_000:
@@ -336,11 +349,11 @@ elif page == "资料库":
                 identity=hashlib.sha256(data).hexdigest()
                 doc={"title":uploaded.name,"url":"local-document:"+identity,"text":content,"kind":kind,"provider":"用户导入","source_ref":uploaded.name}
                 store.save_document(doc)
-                st.success("已保存到本次会话。")
+                st.success("已保存到"+library_label+"。")
             except Exception as exc:
                 st.error(str(exc) if isinstance(exc,(ValueError,UnicodeError)) else f"文件读取失败（{type(exc).__name__}）。")
     st.divider()
-    query=st.text_input("检索会话资料",placeholder="输入关键词，例如：玉米 黄曲霉毒素")
+    query=st.text_input("检索"+library_label,placeholder="输入关键词，例如：玉米 黄曲霉毒素")
     docs=store.search_local(query,limit=30) if query else store.list_documents()
     st.caption(f"当前显示 {len(docs)} 条。资料可能包含同一来源在不同时间取得的不同版本。")
     source_cards(docs)
