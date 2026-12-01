@@ -9,6 +9,15 @@ from grain_agent import store
 
 
 class PublicAppTest(unittest.TestCase):
+    def test_home_shortcuts(self):
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "workspace_ui.py")).run(timeout=30)
+        self.assertEqual(app.radio[0].value, "首页")
+        for action, destination in [("向研究助手提问", "研究助手"), ("查标准原文", "资料库"), ("解析检测报告", "检测报告解析")]:
+            next(button for button in app.button if button.label == action).click().run()
+            self.assertFalse(app.exception)
+            self.assertEqual(app.radio[0].value, destination)
+            app.radio[0].set_value("首页").run()
+
     def test_pages_and_sensory_prediction(self):
         app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "workspace_ui.py")).run(timeout=30)
         self.assertFalse(app.exception)

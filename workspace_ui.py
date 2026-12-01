@@ -14,7 +14,7 @@ import streamlit as st
 
 from grain_agent import model, monitoring, research, store, chat_features, standards_library
 from grain_agent import reports, compliance, report_ui
-from grain_agent import foreign_library, db_dialog, sensory_ui, services, neo4j_ui
+from grain_agent import foreign_library, db_dialog, sensory_ui, services, neo4j_ui, home
 from grain_agent.library_paths import local_library_directory
 
 st.set_page_config(page_title="食安智研 · 在线研究助手", page_icon="🌾", layout="wide")
@@ -72,8 +72,10 @@ with st.sidebar:
     st.markdown("## 🌾 食安智研")
     st.caption("食品安全研究助手")
     st.divider()
-    page = st.radio("工作空间", ["研究助手", "机器学习模型", "检测报告解析", "标准符合性核对", "资料库", "孪生试验", "连接设置"], label_visibility="collapsed")
-    st.divider()
+    page = st.radio("工作空间", ["首页", "研究助手", "资料库", "检测报告解析", "标准符合性核对", "机器学习模型", "孪生试验", "连接设置"],
+                    key="workspace_page", label_visibility="collapsed")
+    if page != "首页":
+        st.divider()
     model_status = st.container()
 
 
@@ -146,7 +148,9 @@ def render_foreign_source(info,key):
     except (ValueError,OSError) as exc:st.caption(str(exc))
 
 
-if page == "研究助手":
+if page == "首页":
+    home.render()
+elif page == "研究助手":
     hero("CHAT", "", "日常问答、写作、编程和科研问题，都可以直接提问。")
     chat_config=model.chat_configuration(config)
     if not st.session_state.get('foreign_rag_default_v1'):
@@ -466,6 +470,8 @@ else:
         st.info("请填写本机 Neo4j 密码。" if services.local_mode() else "Mac 图谱服务离线，或尚未完成数据库认证。")
 
 # Render after settings widgets so this label reflects the latest selection.
+if page == "首页":
+    st.stop()
 with model_status:
     st.caption("执行引擎" if page=="机器学习模型" else "当前回答模型")
     active_provider=config.get("provider","本地 Qwen")
